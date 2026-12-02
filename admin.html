@@ -59,6 +59,15 @@ h1,h2,h3{font-family:"Cormorant Garamond",Georgia,serif;font-weight:600;margin:0
 .hello p{margin:2px 0 0;color:var(--muted);font-size:15px}
 
 /* calendario */
+.rec{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:16px 14px;margin:12px 0;box-shadow:0 10px 28px rgba(14,13,11,.07)}
+.rec h2{font-family:'Cormorant Garamond',serif;font-size:24px;font-weight:600;margin:0 0 2px}
+.rec .rs{font-size:13.5px;color:var(--muted);margin:0 0 10px}
+.rec-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.rec-row .h{font-weight:600;font-size:16px;min-width:48px}
+.rec-row .i{flex:1;min-width:0}.rec-row .i b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rec-row .i small{color:var(--muted);font-size:12.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rec-btn{flex:none;display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 14px;border-radius:999px;background:#25d366;color:#fff;font-weight:600;font-size:13.5px;text-decoration:none}
+.rec-btn svg{width:16px;height:16px}
+.rec-btn.done{background:#efe7d8;color:var(--muted)}
 .cal{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:14px 12px 10px;margin:12px 0;box-shadow:0 10px 28px rgba(14,13,11,.07)}
 .cal-head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 .cal-head h2{font-size:26px;flex:1;padding-left:4px}
@@ -186,6 +195,12 @@ h1,h2,h3{font-family:"Cormorant Garamond",Georgia,serif;font-weight:600;margin:0
       <span class="pend-note" id="pend-note" hidden></span>
     </div>
 
+    <section class="rec" id="rec" hidden aria-label="Recordatorios de mañana">
+      <h2>Recordatorios de mañana</h2>
+      <p class="rs" id="rec-sub"></p>
+      <div id="rec-list"></div>
+    </section>
+
     <section class="cal" aria-label="Calendario del mes">
       <div class="cal-head">
         <button class="nav-btn" id="prev-m" type="button" aria-label="Mes anterior">‹</button>
@@ -294,7 +309,9 @@ const toMin = h => { const [a,b] = h.split(":").map(Number); return a*60+b; };
 const toH = m => String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
 const iso = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 const fromIso = s => { const [y,m,d] = s.split("-").map(Number); return new Date(y,m-1,d); };
-const bloquesDe = f => HORARIO[fromIso(f).getDay()] || [];
+/* Horario especial de fiestas: del 20 al 31 de diciembre, de 8 a 21 h corrido (días que atiende) */
+const ESPECIAL = [{desde:"2026-12-20", hasta:"2026-12-31", bloques:[["08:00","21:00"]]}];
+const bloquesDe = f => { const b = HORARIO[fromIso(f).getDay()]; if (!b) return []; const e = ESPECIAL.find(x => f>=x.desde && f<=x.hasta); return e ? e.bloques : b; };
 const slotsDia = f => { const out=[]; for (const [a,b] of bloquesDe(f)) for (let m=toMin(a); m<toMin(b); m+=SLOT) out.push(toH(m)); return out; };
 const slotsDe = (hora, dur) => { const out=[]; for (let m=toMin(hora); m<toMin(hora)+dur; m+=SLOT) out.push(toH(m)); return out; };
 const entra = (f, hora, dur) => bloquesDe(f).some(([a,b]) => toMin(hora)>=toMin(a) && toMin(hora)+dur<=toMin(b));
@@ -414,6 +431,35 @@ function renderDay(){
   $("#day-body").innerHTML = html;
   $("#add-btn").hidden = !(abierto && d>=hoy);
 }
+
+
+/* ---------- Recordatorios de mañana ---------- */
+let unsubRec = null, recT = [];
+const manana = () => { const d = new Date(hoy); d.setDate(d.getDate()+1); return iso(d); };
+const WA_ICO = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.3 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .1-3.3-.8-2.8-1.1-4.5-3.9-4.7-4.1-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.3-.3.6-.3.8-.3h.6c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .5l-.3.5-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.6-.1l.9-1c.2-.3.4-.2.6-.1l2 1c.3.1.5.2.5.3.1.1.1.7-.1 1.3z"/></svg>';
+function msgRec(t){
+  return `¡Hola ${String(t.cliente).split(" ")[0]}! Te recordamos tu turno de mañana, ${largo(t.fecha)}, a las ${t.horaInicio} h en P&F Estética (${t.servicio}). Te esperamos en El Salvador 1363, Tortuguitas.\n\n⏱ Hay 10 minutos de tolerancia; pasado ese tiempo el turno se cancela.\nSi no podés venir, avisanos por acá. ¡Gracias!`;
+}
+function suscribirRec(){
+  if (unsubRec) unsubRec();
+  const f = manana();
+  unsubRec = onSnapshot(query(collection(db,"turnos"), where("fecha","==",f)), snap => {
+    recT = []; snap.forEach(d => recT.push({ id:d.id, ...d.data() }));
+    recT = recT.filter(t => t.servicio!=="Bloqueado" && t.telefono).sort((a,b)=>a.horaInicio.localeCompare(b.horaInicio));
+    renderRec();
+  }, err => console.warn("recordatorios", err));
+}
+function renderRec(){
+  $("#rec").hidden = !recT.length;
+  if (!recT.length) return;
+  const faltan = recT.filter(t => !t.recordado).length;
+  $("#rec-sub").textContent = cap(largo(manana())) + " · " + (faltan ? `${faltan} por enviar. Tocá cada botón y enviá el mensaje en WhatsApp.` : "Ya enviaste todos los recordatorios ✓");
+  $("#rec-list").innerHTML = recT.map(t => `<div class="rec-row"><span class="h">${esc(t.horaInicio)}</span><div class="i"><b>${esc(t.cliente)}</b><small>${esc(t.servicio)}</small></div><a class="rec-btn ${t.recordado?"done":""}" data-id="${t.id}" href="https://wa.me/${waNum(t.telefono)}?text=${encodeURIComponent(msgRec(t))}" target="_blank" rel="noopener">${t.recordado?"Enviado ✓":WA_ICO+"Recordar"}</a></div>`).join("");
+}
+$("#rec-list").addEventListener("click", e => {
+  const a = e.target.closest(".rec-btn"); if (!a) return;
+  updateDoc(doc(db,"turnos",a.dataset.id), { recordado:new Date().toISOString() }).catch(err => console.warn(err));
+});
 
 /* ---------- Eventos calendario ---------- */
 $("#grid").addEventListener("click", e => {
@@ -578,9 +624,9 @@ onAuthStateChanged(auth, user => {
   $("#app").hidden = !user;
   if (user) {
     if (deep && deep.f) { sel = deep.f; const d = fromIso(sel); mes = new Date(d.getFullYear(), d.getMonth(), 1); if (!deep.t) { history.replaceState(null,"",location.pathname); setTimeout(()=>$("#day").scrollIntoView({block:"start"}),300); } }
-    suscribir(); render();
+    suscribir(); suscribirRec(); render();
   }
-  else if (unsub) { unsub(); unsub = null; }
+  else { if (unsub) { unsub(); unsub = null; } if (unsubRec) { unsubRec(); unsubRec = null; } }
 });
 setInterval(() => { if (!$("#app").hidden) renderHello(); }, 60000);
 </script>

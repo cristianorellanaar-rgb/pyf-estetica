@@ -605,7 +605,9 @@ const OTROS = [
 ];
 /* Horario de Fatima (manos y pies): mar a vie 8:30-11 y 13:30-20 · sáb 8:30-19 corrido */
 const HORARIO = {2:[["08:30","11:00"],["13:30","20:00"]],3:[["08:30","11:00"],["13:30","20:00"]],4:[["08:30","11:00"],["13:30","20:00"]],5:[["08:30","11:00"],["13:30","20:00"]],6:[["08:30","19:00"]]};
-const bloquesDe = fecha => HORARIO[new Date(fecha+"T12:00").getDay()]||[];
+/* Horario especial de fiestas: del 20 al 31 de diciembre, de 8 a 21 h corrido (días que atiende) */
+const ESPECIAL = [{desde:"2026-12-20", hasta:"2026-12-31", bloques:[["08:00","21:00"]]}];
+const bloquesDe = fecha => { const b=HORARIO[new Date(fecha+"T12:00").getDay()]; if(!b) return []; const e=ESPECIAL.find(x=>fecha>=x.desde&&fecha<=x.hasta); return e?e.bloques:b; };
 const DIAS_ABIERTO = [2,3,4,5,6]; // mar a sáb
 const SLOT = 15, DIAS_ADELANTE = 21;
 
@@ -709,19 +711,21 @@ const MAIL_ENDPOINT="https://formsubmit.co/ajax/fatimamailin@gmail.com";
 $("#form").addEventListener("submit",async e=>{
   e.preventDefault(); if($("#confirm").disabled) return;
   const btn=$("#confirm"), nombre=$("#nombre").value.trim(), tel=$("#tel").value.trim(), obs=$("#obs").value.trim();
-  const fin=toH(toMin(state.hora)+state.svc.dur), dia=$("#pick2").textContent;
-  const slots=[]; for(let m=toMin(state.hora);m<toMin(state.hora)+state.svc.dur;m+=SLOT) slots.push(toH(m));
-  if(slots.some(h=>OCUP.has(state.fecha+"_"+h))){ alertBox("Ese horario se acaba de ocupar. Elegí otro, por favor."); state.hora=null; render(); go($("#s3")); return; }
+  // Se guarda la elección antes de grabar: al ocuparse el horario, la vista lo limpia de "state"
+  const hora=state.hora, fecha=state.fecha, svc={...state.svc};
+  const fin=toH(toMin(hora)+svc.dur), dia=$("#pick2").textContent;
+  const slots=[]; for(let m=toMin(hora);m<toMin(hora)+svc.dur;m+=SLOT) slots.push(toH(m));
+  if(slots.some(h=>OCUP.has(fecha+"_"+h))){ alertBox("Ese horario se acaba de ocupar. Elegí otro, por favor."); state.hora=null; render(); go($("#s3")); return; }
   btn.disabled=true; btn.textContent="Enviando…";
   let enAgenda=false, turnoId="";
-  try{ if(window.guardarTurno){ turnoId=await window.guardarTurno({fecha:state.fecha,horaInicio:state.hora,horaFin:fin,cliente:nombre,telefono:tel,servicio:state.svc.nombre,duracionMinutos:state.svc.dur,comentario:obs,creado:new Date().toISOString(),origen:"web"},slots)||""; enAgenda=true; } }catch(err){ console.warn("agenda",err); }
+  try{ if(window.guardarTurno){ turnoId=await window.guardarTurno({fecha:fecha,horaInicio:hora,horaFin:fin,cliente:nombre,telefono:tel,servicio:svc.nombre,duracionMinutos:svc.dur,comentario:obs,creado:new Date().toISOString(),origen:"web"},slots)||""; enAgenda=true; } }catch(err){ console.warn("agenda",err); }
   try{
     const r=await fetch(MAIL_ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({
-      _subject:`Nueva reserva: ${state.svc.nombre} · ${dia} ${state.hora} h`,
+      _subject:`Nueva reserva: ${svc.nombre} · ${dia} ${hora} h`,
       _template:"table", _captcha:"false",
-      Cliente:nombre, WhatsApp:tel, Servicio:state.svc.nombre, Duracion:fmtDur(state.svc.dur),
-      Dia:dia, Fecha:state.fecha, Horario:`${state.hora} a ${fin} h`, Comentario:obs||"-", Agenda: enAgenda?"Ya quedó cargado en la agenda":"Cargalo en la agenda (admin.html)",
-      "Confirmar en la agenda":`https://pyfestetica.com.ar/admin.html?f=${state.fecha}${turnoId?"&t="+turnoId:""}`,
+      Cliente:nombre, WhatsApp:tel, Servicio:svc.nombre, Duracion:fmtDur(svc.dur),
+      Dia:dia, Fecha:fecha, Horario:`${hora} a ${fin} h`, Comentario:obs||"-", Agenda: enAgenda?"Ya quedó cargado en la agenda":"Cargalo en la agenda (admin.html)",
+      "Confirmar en la agenda":`https://pyfestetica.com.ar/admin.html?f=${fecha}${turnoId?"&t="+turnoId:""}`,
       Escribirle:`https://wa.me/549${tel.replace(/\D/g,"").replace(/^0/,"").replace(/^15/,"")}`
     })});
     const j=await r.json().catch(()=>({}));
@@ -736,7 +740,7 @@ $("#form").addEventListener("submit",async e=>{
   }
   btn.textContent="Confirmar reserva";
   $("#flow").style.display="none"; $(".book-head").style.display="none";
-  $("#ok-text").innerHTML=`${$("#nombre").value.split(" ")[0]}, reservaste <b>${state.svc.nombre}</b> con Fatima Mailin para el ${$("#pick2").textContent} a las ${state.hora} h. Te escribimos por WhatsApp para confirmarlo.`;
+  $("#ok-text").innerHTML=`${$("#nombre").value.split(" ")[0]}, reservaste <b>${svc.nombre}</b> con Fatima Mailin para el ${dia} a las ${hora} h. Te escribimos por WhatsApp para confirmarlo.`;
   $("#ok").style.display="block"; go($("#agenda"));
 });
 function alertBox(html){let el=$("#form-err");if(!el){el=document.createElement("p");el.id="form-err";el.className="note";el.style.color="#a3372f";$("#confirm").after(el)}el.innerHTML=html}
