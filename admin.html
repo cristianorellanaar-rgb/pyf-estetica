@@ -311,7 +311,9 @@ const iso = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+
 const fromIso = s => { const [y,m,d] = s.split("-").map(Number); return new Date(y,m-1,d); };
 /* Horario especial de fiestas: del 20 al 31 de diciembre, de 8 a 21 h corrido (días que atiende) */
 const ESPECIAL = [{desde:"2026-12-20", hasta:"2026-12-31", bloques:[["08:00","21:00"]]}];
-const bloquesDe = f => { const b = HORARIO[fromIso(f).getDay()]; if (!b) return []; const e = ESPECIAL.find(x => f>=x.desde && f<=x.hasta); return e ? e.bloques : b; };
+const CERRADO = ["2026-12-25","2027-01-01"]; // feriados sin atención
+const abiertoEl = f => DIAS_ABIERTO.includes(fromIso(f).getDay()) && !CERRADO.includes(f);
+const bloquesDe = f => { const b = HORARIO[fromIso(f).getDay()]; if (!b || CERRADO.includes(f)) return []; const e = ESPECIAL.find(x => f>=x.desde && f<=x.hasta); return e ? e.bloques : b; };
 const slotsDia = f => { const out=[]; for (const [a,b] of bloquesDe(f)) for (let m=toMin(a); m<toMin(b); m+=SLOT) out.push(toH(m)); return out; };
 const slotsDe = (hora, dur) => { const out=[]; for (let m=toMin(hora); m<toMin(hora)+dur; m+=SLOT) out.push(toH(m)); return out; };
 const entra = (f, hora, dur) => bloquesDe(f).some(([a,b]) => toMin(hora)>=toMin(a) && toMin(hora)+dur<=toMin(b));
@@ -381,7 +383,7 @@ function renderHello(){
   $("#pend-note").hidden = !pend.length;
   $("#pend-note").textContent = `${pend.length} turno${pend.length>1?"s":""} de la web sin confirmar`;
   const hoyT = delDia(iso(hoy)).filter(t=>t.servicio!=="Bloqueado");
-  if (!DIAS_ABIERTO.includes(hoy.getDay())) { $("#hello-sub").textContent = "Hoy no tenés turnos (domingos y lunes no atendés)."; return; }
+  if (!abiertoEl(iso(hoy))) { $("#hello-sub").textContent = CERRADO.includes(iso(hoy)) ? "Hoy es feriado: no atendés." : "Hoy no tenés turnos (domingos y lunes no atendés)."; return; }
   if (!hoyT.length) { $("#hello-sub").textContent = "Hoy no tenés turnos cargados."; return; }
   const ahora = new Date().getHours()*60+new Date().getMinutes();
   const prox = hoyT.find(t => toMin(t.horaFin||t.horaInicio) > ahora);
@@ -397,8 +399,8 @@ function renderCal(){
     const d = new Date(start); d.setDate(start.getDate()+i);
     if (i>=35 && d.getMonth()!==mes.getMonth()) break;
     const f = iso(d), list = delDia(f).filter(t=>t.servicio!=="Bloqueado");
-    const lleno = DIAS_ABIERTO.includes(d.getDay()) && slotsDia(f).every(h=>ocupadosDia(f).has(h));
-    const cls = ["d", d.getMonth()!==mes.getMonth()?"out":"", !DIAS_ABIERTO.includes(d.getDay())?"closed":"", d<hoy?"past":"", f===iso(hoy)?"today":"", f===sel?"sel":""].join(" ");
+    const lleno = abiertoEl(f) && slotsDia(f).every(h=>ocupadosDia(f).has(h));
+    const cls = ["d", d.getMonth()!==mes.getMonth()?"out":"", !abiertoEl(f)?"closed":"", d<hoy?"past":"", f===iso(hoy)?"today":"", f===sel?"sel":""].join(" ");
     html += `<button type="button" class="${cls}" data-f="${f}" aria-label="${d.toLocaleDateString("es-AR",{weekday:"long",day:"numeric",month:"long"})}${list.length?`, ${list.length} turnos`:""}"><span class="n">${d.getDate()}</span><span class="c ${list.length?(lleno?"full":""):"none"} ${list.some(esPend)?"pend":""}">${list.length||0}</span></button>`;
   }
   $("#grid").innerHTML = html;
@@ -407,7 +409,7 @@ function renderCal(){
 function renderDay(){
   const d = fromIso(sel);
   $("#day-title").firstChild.textContent = cap(largo(sel));
-  const list = delDia(sel), abierto = DIAS_ABIERTO.includes(d.getDay());
+  const list = delDia(sel), abierto = abiertoEl(sel);
   const reales = list.filter(t=>t.servicio!=="Bloqueado");
   $("#day-sub").textContent = !abierto ? "Cerrado" : reales.length ? `${reales.length} turno${reales.length>1?"s":""}` : "Sin turnos";
   let html = "";
